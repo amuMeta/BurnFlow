@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local runtime data
+01_Input/*
+!01_Input/.gitkeep
+03_Data_Core/Daily_Counter.txt
+03_Data_Core/Last_Generation.json
+03_Data_Core/Generation_Log.jsonl
+05_Output_Generated/*
+!05_Output_Generated/.gitkeep
+
+# Templates backup/temp
+04_Templates/*.tmp
+04_Templates/*.bak
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
