@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
@@ -26,45 +26,49 @@ class BurnOrderGenerator:
     def __init__(self, paths: AppPaths) -> None:
         self.paths = paths
 
-    def generate(self, source_path: Path, customer: str = '芯朋') -> list[Path]:
+    def generate(self, source_path: Path, customer: str = "芯朋") -> list[Path]:
         return generate_burn_order(str(source_path), self.paths, customer)
 
 
-def generate_burn_order(source_file_path: str, paths: AppPaths | None = None, customer: str = '芯朋') -> list[Path]:
+def generate_burn_order(
+    source_file_path: str, paths: AppPaths | None = None, customer: str = "芯朋"
+) -> list[Path]:
     """
     生成烧录工单
-    
+
     Args:
         source_file_path: 源文件路径
         paths: 应用路径配置
         customer: 客户名称，默认为'芯朋'
-        
+
     Returns:
         生成的工单文件路径列表
-        
+
     Raises:
         FileNotFoundError: 如果源文件或模板文件不存在
         ValueError: 如果源文件类型不符合要求
     """
-    app_paths = paths or AppPaths.from_project_root(Path(__file__).resolve().parent.parent)
+    app_paths = paths or AppPaths.from_project_root(
+        Path(__file__).resolve().parent.parent
+    )
     app_paths.ensure_directories()
 
     source_path = Path(source_file_path)
     if not source_path.exists():
         raise FileNotFoundError(f"Source file not found: {source_path}")
-    
+
     # 根据客户类型检查文件类型
-    if customer == '芯朋':
+    if customer == "芯朋":
         if source_path.suffix.lower() != ".xlsx":
             raise ValueError("Source file must be an .xlsx workbook.")
     else:
         if source_path.suffix.lower() != ".docx":
             raise ValueError("Source file must be a .docx document.")
-            
+
     if not app_paths.template_file.exists():
         raise FileNotFoundError(f"Template file not found: {app_paths.template_file}")
 
-    if customer == '芯朋':
+    if customer == "芯朋":
         try:
             source_workbook = load_workbook(source_path, data_only=True)
             source_sheet = source_workbook.active
@@ -72,6 +76,9 @@ def generate_burn_order(source_file_path: str, paths: AppPaths | None = None, cu
             raise ValueError(f"Failed to read source workbook: {exc}") from exc
 
         customer_order_no = _read_cell(source_sheet, "B7")
+        source_date = _read_cell(source_sheet, "G9")
+        if source_date:
+            source_date = source_date.replace("-", "/")
         detail_rows = _collect_detail_rows(source_sheet)
         if not detail_rows:
             raise ValueError("No valid detail rows found from row 12 onward.")
@@ -80,16 +87,16 @@ def generate_burn_order(source_file_path: str, paths: AppPaths | None = None, cu
             doc = Document(source_path)
         except Exception as exc:
             raise ValueError(f"Failed to read source document: {exc}") from exc
-        
+
         # 提取客户订单号
         customer_order_no = extract_customer_order_no(doc)
-        
+
         if not customer_order_no:
             raise ValueError("No customer order number found in document.")
-        
+
         # 提取明细行
         detail_rows = extract_detail_rows_from_docx(doc)
-        
+
         if not detail_rows:
             raise ValueError("No valid detail rows found in document.")
 
@@ -97,18 +104,20 @@ def generate_burn_order(source_file_path: str, paths: AppPaths | None = None, cu
     current_date_str = current_date.strftime("%Y-%m-%d")
     output_paths: list[Path] = []
 
+    template_file = app_paths.get_template_file(customer)
+
     for detail in detail_rows:
         work_order_id = _generate_work_order_id(app_paths.counter_file, current_date)
 
         try:
-            template_workbook = load_workbook(app_paths.template_file)
+            template_workbook = load_workbook(template_file)
             target_sheet = template_workbook.worksheets[0]
         except Exception as exc:
             raise ValueError(f"Failed to read template workbook: {exc}") from exc
 
-        if customer == '芯朋':
-            # 芯朋的原有逻辑
-            _write_cell(target_sheet, "E5", current_date_str)
+        if customer == "芯朋":
+            # 芯朋的逻辑
+            _write_cell(target_sheet, "E5", source_date)
             _write_cell(target_sheet, "W5", work_order_id)
             _write_cell(target_sheet, "E6", FIXED_CUSTOMER_NAME)
             _write_cell(target_sheet, "M6", customer_order_no)
@@ -117,27 +126,26 @@ def generate_burn_order(source_file_path: str, paths: AppPaths | None = None, cu
             _write_cell(target_sheet, "X8", FIXED_SOFTWARE_NAME)
             _write_cell(target_sheet, "E9", detail["incoming_qty"])
             _write_cell(target_sheet, "L9", detail["incoming_qty"])
-            _write_cell(target_sheet, "W9", current_date_str)
             _write_cell(target_sheet, "E10", FIXED_WORK_ORDER_REQUIREMENT)
             _write_cell(target_sheet, "T10", detail["marking_content"])
+            ic_model = _extract_ic_model_from_mark(detail["mark"])
+            _write_cell(target_sheet, "Q20", ic_model)
         else:
-            # 扬贺扬的新逻辑
+            # 扬贺扬的逻辑
             _write_cell(target_sheet, "E5", current_date_str)
             _write_cell(target_sheet, "W5", work_order_id)
             _write_cell(target_sheet, "E6", "扬贺扬")
-            _write_cell(target_sheet, "M6", customer_order_no)
-            _write_cell(target_sheet, "E8", detail["batch_no"])
-            _write_cell(target_sheet, "L8", detail["mark"])
-            _write_cell(target_sheet, "X8", FIXED_SOFTWARE_NAME)
-            _write_cell(target_sheet, "E9", detail["incoming_qty"])
-            _write_cell(target_sheet, "L9", detail["incoming_qty"])
-            _write_cell(target_sheet, "W9", current_date_str)
-            _write_cell(target_sheet, "E10", "二次打标+烧录")
-            _write_cell(target_sheet, "T10", detail["marking_content"])
+            _write_cell(target_sheet, "M6", detail["batch_no"])
+            _write_cell(target_sheet, "Y6", detail.get("dc_value", ""))
+            _write_cell(target_sheet, "E8", detail["incoming_qty"])
+            _write_cell(target_sheet, "L8", detail["incoming_qty"])
+            _write_cell(target_sheet, "Q18", detail.get("ic_model", ""))
+            _write_cell(target_sheet, "E22", detail.get("software_version", ""))
+            _write_cell(target_sheet, "S22", detail.get("test_range", ""))
 
         output_path = app_paths.output_dir / f"{work_order_id}.xlsx"
         template_workbook.save(output_path)
-        _restore_template_controls(app_paths.template_file, output_path)
+        _restore_template_controls(template_file, output_path)
         output_paths.append(output_path)
 
     return output_paths
@@ -155,7 +163,9 @@ def _collect_detail_rows(source_sheet) -> list[dict[str, object]]:
         if isinstance(product_name, str) and product_name.strip().startswith("合计"):
             break
 
-        if _is_empty_detail_row(product_name, incoming_qty, mark_value, batch_no, marking_content):
+        if _is_empty_detail_row(
+            product_name, incoming_qty, mark_value, batch_no, marking_content
+        ):
             continue
 
         if batch_no == "" or incoming_qty == "":
@@ -223,24 +233,43 @@ def _parse_counter(content: str) -> tuple[str, int]:
 
 
 def _restore_template_controls(template_path: Path, output_path: Path) -> None:
-    rebuilt_output = output_path.with_suffix('.rebuilt.xlsx')
+    rebuilt_output = output_path.with_suffix(".rebuilt.xlsx")
     if rebuilt_output.exists():
         rebuilt_output.unlink()
 
     try:
-        with zipfile.ZipFile(template_path, "r") as template_zip, zipfile.ZipFile(output_path, "r") as output_zip:
-            package_parts = {name: output_zip.read(name) for name in output_zip.namelist()}
-            package_parts["[Content_Types].xml"] = _merge_content_types(template_zip, package_parts["[Content_Types].xml"])
+        with (
+            zipfile.ZipFile(template_path, "r") as template_zip,
+            zipfile.ZipFile(output_path, "r") as output_zip,
+        ):
+            package_parts = {
+                name: output_zip.read(name) for name in output_zip.namelist()
+            }
+            package_parts["[Content_Types].xml"] = _merge_content_types(
+                template_zip, package_parts["[Content_Types].xml"]
+            )
             package_parts["xl/worksheets/sheet1.xml"] = _restore_sheet1_markup(
                 template_zip,
                 package_parts["xl/worksheets/sheet1.xml"],
             )
-            package_parts["xl/worksheets/_rels/sheet1.xml.rels"] = template_zip.read("xl/worksheets/_rels/sheet1.xml.rels")
-            package_parts["xl/drawings/vmlDrawing1.vml"] = template_zip.read("xl/drawings/vmlDrawing1.vml")
-            package_parts["xl/drawings/drawing1.xml"] = template_zip.read("xl/drawings/drawing1.xml")
-            package_parts["xl/drawings/drawing2.xml"] = template_zip.read("xl/drawings/drawing2.xml")
-            package_parts["xl/drawings/_rels/drawing1.xml.rels"] = template_zip.read("xl/drawings/_rels/drawing1.xml.rels")
-            package_parts["xl/drawings/_rels/drawing2.xml.rels"] = template_zip.read("xl/drawings/_rels/drawing2.xml.rels")
+            package_parts["xl/worksheets/_rels/sheet1.xml.rels"] = template_zip.read(
+                "xl/worksheets/_rels/sheet1.xml.rels"
+            )
+            package_parts["xl/drawings/vmlDrawing1.vml"] = template_zip.read(
+                "xl/drawings/vmlDrawing1.vml"
+            )
+            package_parts["xl/drawings/drawing1.xml"] = template_zip.read(
+                "xl/drawings/drawing1.xml"
+            )
+            package_parts["xl/drawings/drawing2.xml"] = template_zip.read(
+                "xl/drawings/drawing2.xml"
+            )
+            package_parts["xl/drawings/_rels/drawing1.xml.rels"] = template_zip.read(
+                "xl/drawings/_rels/drawing1.xml.rels"
+            )
+            package_parts["xl/drawings/_rels/drawing2.xml.rels"] = template_zip.read(
+                "xl/drawings/_rels/drawing2.xml.rels"
+            )
 
             for name in template_zip.namelist():
                 if name.startswith("xl/ctrlProps/") and name.endswith(".xml"):
@@ -248,7 +277,9 @@ def _restore_template_controls(template_path: Path, output_path: Path) -> None:
                 if name.startswith("xl/media/"):
                     package_parts[name] = template_zip.read(name)
 
-        with zipfile.ZipFile(rebuilt_output, "w", compression=zipfile.ZIP_DEFLATED) as rebuilt_zip:
+        with zipfile.ZipFile(
+            rebuilt_output, "w", compression=zipfile.ZIP_DEFLATED
+        ) as rebuilt_zip:
             for name, data in package_parts.items():
                 rebuilt_zip.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
 
@@ -258,7 +289,9 @@ def _restore_template_controls(template_path: Path, output_path: Path) -> None:
             rebuilt_output.unlink()
 
 
-def _merge_content_types(template_zip: zipfile.ZipFile, generated_content_types: bytes) -> bytes:
+def _merge_content_types(
+    template_zip: zipfile.ZipFile, generated_content_types: bytes
+) -> bytes:
     ET.register_namespace("", CONTENT_TYPES_NS)
     generated_root = ET.fromstring(generated_content_types)
     template_root = ET.fromstring(template_zip.read("[Content_Types].xml"))
@@ -286,12 +319,20 @@ def _merge_content_types(template_zip: zipfile.ZipFile, generated_content_types:
                 generated_overrides.add(part_name)
 
     result = ET.tostring(generated_root, encoding="utf-8", xml_declaration=True)
-    return result.replace(b"version='1.0'", b'version="1.0"').replace(b"encoding='utf-8'", b'encoding="UTF-8"')
+    return result.replace(b"version='1.0'", b'version="1.0"').replace(
+        b"encoding='utf-8'", b'encoding="UTF-8"'
+    )
 
 
-def _restore_sheet1_markup(template_zip: zipfile.ZipFile, generated_sheet_xml: bytes) -> bytes:
-    ET.register_namespace("", "http://schemas.openxmlformats.org/spreadsheetml/2006/main")
-    ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+def _restore_sheet1_markup(
+    template_zip: zipfile.ZipFile, generated_sheet_xml: bytes
+) -> bytes:
+    ET.register_namespace(
+        "", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    )
+    ET.register_namespace(
+        "r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    )
 
     template_root = ET.fromstring(template_zip.read("xl/worksheets/sheet1.xml"))
     generated_root = ET.fromstring(generated_sheet_xml)
@@ -311,12 +352,17 @@ def _restore_sheet1_markup(template_zip: zipfile.ZipFile, generated_sheet_xml: b
         generated_root.append(template_drawing)
 
     result = ET.tostring(generated_root, encoding="utf-8", xml_declaration=True)
-    return result.replace(b"version='1.0'", b'version="1.0"').replace(b"encoding='utf-8'", b'encoding="UTF-8"')
+    return result.replace(b"version='1.0'", b'version="1.0"').replace(
+        b"encoding='utf-8'", b'encoding="UTF-8"'
+    )
 
 
 def _write_cell(worksheet, cell_ref: str, value) -> None:
     target = worksheet[cell_ref]
-    if getattr(target, "coordinate", None) and target.__class__.__name__ != "MergedCell":
+    if (
+        getattr(target, "coordinate", None)
+        and target.__class__.__name__ != "MergedCell"
+    ):
         target.value = value
         return
 
@@ -335,3 +381,12 @@ def _read_cell(worksheet, cell_ref: str):
     if value is None:
         return ""
     return value
+
+
+def _extract_ic_model_from_mark(mark: str) -> str:
+    if not mark:
+        return ""
+    parts = mark.strip().split()
+    if len(parts) >= 3:
+        return parts[1]
+    return ""
