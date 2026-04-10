@@ -12,7 +12,11 @@ from openpyxl import load_workbook
 from docx import Document
 
 from burnflow.config import AppPaths
-from burnflow.utils import extract_customer_order_no, extract_detail_rows_from_docx
+from burnflow.utils import (
+    extract_customer_order_no,
+    extract_detail_rows_from_docx,
+    extract_date_from_docx,
+)
 
 
 DETAIL_START_ROW = 12
