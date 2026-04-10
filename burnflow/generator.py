@@ -94,6 +94,9 @@ def generate_burn_order(
         if not customer_order_no:
             raise ValueError("No customer order number found in document.")
 
+        # 提取日期
+        source_date = extract_date_from_docx(doc)
+
         # 提取明细行
         detail_rows = extract_detail_rows_from_docx(doc)
 
@@ -106,8 +109,26 @@ def generate_burn_order(
 
     template_file = app_paths.get_template_file(customer)
 
+    # 确定使用的日期和工单号生成方式
+    if customer == "芯朋":
+        use_date = source_date
+    else:
+        use_date = source_date if source_date else current_date_str
+
     for detail in detail_rows:
-        work_order_id = _generate_work_order_id(app_paths.counter_file, current_date)
+        if customer == "芯朋":
+            work_order_id = _generate_work_order_id(
+                app_paths.counter_file, current_date
+            )
+        else:
+            if source_date:
+                work_order_id = _generate_work_order_id_from_date_str(
+                    app_paths.counter_file, source_date
+                )
+            else:
+                work_order_id = _generate_work_order_id(
+                    app_paths.counter_file, current_date
+                )
 
         try:
             template_workbook = load_workbook(template_file)
@@ -132,7 +153,7 @@ def generate_burn_order(
             _write_cell(target_sheet, "Q20", ic_model)
         else:
             # 扬贺扬的逻辑
-            _write_cell(target_sheet, "E5", current_date_str)
+            _write_cell(target_sheet, "E5", source_date)
             _write_cell(target_sheet, "W5", work_order_id)
             _write_cell(target_sheet, "E6", "扬贺扬")
             _write_cell(target_sheet, "M6", detail["batch_no"])
@@ -194,6 +215,47 @@ def _is_empty_detail_row(*values: object) -> bool:
 
 def _generate_work_order_id(counter_file: Path, current_date: date) -> str:
     date_key = current_date.strftime("%Y%m%d")
+    sequence = 1
+
+    try:
+        counter_file.parent.mkdir(parents=True, exist_ok=True)
+        if counter_file.exists():
+            raw_content = counter_file.read_text(encoding="utf-8").strip()
+            stored_date, stored_sequence = _parse_counter(raw_content)
+            if stored_date == date_key:
+                sequence = stored_sequence + 1
+        counter_file.write_text(f"{date_key}|{sequence}", encoding="utf-8")
+    except Exception:
+        sequence = 1
+        try:
+            counter_file.write_text(f"{date_key}|1", encoding="utf-8")
+        except Exception:
+            pass
+
+    return f"USJP{date_key}-{sequence:02d}"
+
+
+def _generate_work_order_id_from_date_str(counter_file: Path, date_str: str) -> str:
+    """
+    根据日期字符串生成工单编号
+
+    Args:
+        counter_file: 计数器文件路径
+        date_str: 日期字符串，格式为 YYYY/M/D
+
+    Returns:
+        工单编号字符串，格式为 USJPYYYYMMDD-NN
+    """
+    # 解析日期字符串 "2026/04/02" -> year=2026, month=4, day=2
+    parts = date_str.split("/")
+    if len(parts) != 3:
+        # 如果格式不对，使用当前日期
+        current_date = date.today()
+        date_key = current_date.strftime("%Y%m%d")
+    else:
+        year, month, day = parts
+        date_key = f"{year}{int(month):02d}{int(day):02d}"
+
     sequence = 1
 
     try:

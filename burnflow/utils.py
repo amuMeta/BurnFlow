@@ -5,6 +5,7 @@ from docx import Document
 
 # 预编译正则表达式，提高匹配效率
 ORDER_NO_PATTERN = re.compile(r"[A-Za-z0-9-_.]+")
+DATE_PATTERN = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 
 
 def extract_customer_order_no(doc: Document) -> str:
@@ -59,6 +60,26 @@ def extract_customer_order_no(doc: Document) -> str:
                     break
 
     return customer_order_no
+
+
+def extract_date_from_docx(doc: Document) -> str:
+    """
+    从Word文档中提取日期
+
+    Args:
+        doc: Document对象
+
+    Returns:
+        格式化后的日期字符串 (YYYY/M/D)，如果没有找到则返回空字符串
+    """
+    for para in doc.paragraphs:
+        text = para.text
+        match = DATE_PATTERN.search(text)
+        if match:
+            year, month, day = match.groups()
+            return f"{year}/{month}/{day}"
+
+    return ""
 
 
 def extract_detail_rows_from_docx(doc: Document) -> list[dict]:
